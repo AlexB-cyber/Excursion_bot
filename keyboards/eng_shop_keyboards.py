@@ -23,16 +23,16 @@ def get_shopping_keyboard():
 
 def get_category_keyboard():
     builder = InlineKeyboardBuilder()
-    builder.row(InlineKeyboardButton(text="Clothes", callback_data="catalog:clothes:0"),
-                InlineKeyboardButton(text="Souvenirs", callback_data="catalog:souvenirs:0"),
-                InlineKeyboardButton(text="Stickers", callback_data="catalog:stickers:0"),
-                InlineKeyboardButton(text="Postcards", callback_data="catalog:postcards:0"),
-                InlineKeyboardButton(text="Accessories", callback_data="catalog:accessories:0")
+    builder.row(InlineKeyboardButton(text="Clothes", callback_data="catalog:1:0"),
+                InlineKeyboardButton(text="Souvenirs", callback_data="catalog:2:0"),
+                InlineKeyboardButton(text="Stickers", callback_data="catalog:3:0"),
+                InlineKeyboardButton(text="Postcards", callback_data="catalog:4:0"),
+                InlineKeyboardButton(text="Accessories", callback_data="catalog:5:0")
     )
     builder.adjust(1)
     return builder.as_markup()
 
-async def get_product_keyboard(size_list, name, page_num, category, amount, counter):
+async def get_product_keyboard(size_list, name, page_num, type_id, amount, counter):
     builder = InlineKeyboardBuilder()
     if size_list != [None]:
         for i in size_list:
@@ -49,12 +49,12 @@ async def get_product_keyboard(size_list, name, page_num, category, amount, coun
         builder.adjust(1, 2)
 
     if int(page_num) == 0:
-        builder.row(InlineKeyboardButton(text="Next", callback_data=f"catalog:{category}:{int(page_num) + 1}"))
+        builder.row(InlineKeyboardButton(text="Next", callback_data=f"catalog:{type_id}:{int(page_num) + 1}"))
     elif int(page_num) == counter - 1:
-        builder.row(InlineKeyboardButton(text="Previous", callback_data=f"catalog:{category}:{int(page_num) - 1}"))
+        builder.row(InlineKeyboardButton(text="Previous", callback_data=f"catalog:{type_id}:{int(page_num) - 1}"))
     else:
-        builder.row(InlineKeyboardButton(text="Previous", callback_data=f"catalog:{category}:{int(page_num) - 1}"),
-                    InlineKeyboardButton(text="Next", callback_data=f"catalog:{category}:{int(page_num) + 1}"))
+        builder.row(InlineKeyboardButton(text="Previous", callback_data=f"catalog:{type_id}:{int(page_num) - 1}"),
+                    InlineKeyboardButton(text="Next", callback_data=f"catalog:{type_id}:{int(page_num) + 1}"))
     builder.row(InlineKeyboardButton(text="Back to category choice", callback_data="choose_category"))
     return builder.as_markup()
 
@@ -78,8 +78,8 @@ def get_deleting_keyboard():
 
 def get_adding_keyboard():
     builder = InlineKeyboardBuilder()
-    builder.row(InlineKeyboardButton(text="Перейти в каталог", callback_data=f"catalog:1"),
-                InlineKeyboardButton(text="Перейти в корзину", callback_data=f"open_cart"))
+    builder.row(InlineKeyboardButton(text="View catalog", callback_data=f"choose_category"),
+                InlineKeyboardButton(text="View cart", callback_data=f"open_cart"))
     builder.adjust(1,1)
     return builder.as_markup()
 
@@ -127,4 +127,20 @@ def amount_keyboard(amount, product_id):
                     InlineKeyboardButton(text="-", callback_data=f"add_to_cart:{product_id}:{int(amount) - 1}"),
                     InlineKeyboardButton(text="Confirm", callback_data=f"confirm_adding:{product_id}:{amount}"))
         builder.adjust(2, 1)
+    return builder.as_markup()
+
+def get_cart_keyboard(total_price):
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text=f"Pay {total_price}₽ {total_price/100}$ now", callback_data=f"create_order:{total_price}"),
+        InlineKeyboardButton(text="Clear cart", callback_data="clear_cart"),
+        InlineKeyboardButton(text="View catalog", callback_data=f"choose_category"),
+        InlineKeyboardButton(text="Back to main menu", callback_data="back_to_main_menu"))
+    builder.adjust(1, 1, 1, 1)
+    return builder.as_markup()
+
+def get_empty_cart_keyboard():
+    builder = InlineKeyboardBuilder()
+    builder.row(InlineKeyboardButton(text="View catalog", callback_data=f"choose_category"),
+                InlineKeyboardButton(text="Back to main menu", callback_data="back_to_main_menu"))
     return builder.as_markup()

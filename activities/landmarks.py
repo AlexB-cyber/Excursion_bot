@@ -15,8 +15,8 @@ token = "7935129176:AAFFsC7tRtBry40kOr9LZjuE-oYqrT3HS20"
 bot = Bot(token=token)
 dp = Dispatcher()
 
-landmarks_list = []
-AUDIO = False
+# landmarks_list = []
+# AUDIO = False
 
 async def get_language(message_or_callback):
     tg_id = message_or_callback.from_user.id

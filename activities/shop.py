@@ -1,29 +1,22 @@
-from pydoc import describe
-
-from aiofiles.os import replace
+import os
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command
-from aiogram.types import (Message, InlineKeyboardMarkup,
+from aiogram.types import (Message,
                            InlineKeyboardButton, CallbackQuery, FSInputFile, InputMediaPhoto)
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from sqlalchemy import select, delete, func, distinct, update
+from dotenv import load_dotenv
+from sqlalchemy import select, delete, func
 from sqlalchemy.dialects.mysql import insert
-from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.functions import array_agg
-from sqlalchemy.testing.util import total_size
-from sqlalchemy.util import await_only
 
 import keyboards.eng_shop_keyboards
-from databases.database3 import (async_session, Cart, Images, Products, Users, Orders, ProductTypes)
-from keyboards.shop_keyboards import get_shopping_keyboard, get_deleting_keyboard, \
-    get_activities_keyboard, get_restart_keyboard, get_adding_keyboard, get_order_keyboard, get_category_keyboard, \
-    get_product_keyboard, amount_keyboard
+from databases.database3 import (async_session, Cart, Images, Products, Users, Orders)
+from keyboards.shop_keyboards import get_shopping_keyboard, get_restart_keyboard, get_order_keyboard, amount_keyboard
 
-from keyboards.eng_shop_keyboards import get_shopping_keyboard, get_deleting_keyboard, \
-    get_activities_keyboard, get_restart_keyboard, get_adding_keyboard, get_order_keyboard, get_category_keyboard, \
-    get_product_keyboard
+from keyboards.eng_shop_keyboards import get_restart_keyboard, get_order_keyboard
 
-token = "7935129176:AAFFsC7tRtBry40kOr9LZjuE-oYqrT3HS20"
+load_dotenv()
+token = os.getenv("TOKEN")
 
 bot = Bot(token=token)
 dp = Dispatcher()
@@ -31,15 +24,13 @@ dp = Dispatcher()
 async def get_language(message_or_callback):
     tg_id = message_or_callback.from_user.id
     async with async_session() as session:
-        english = await session.execute(select(Users.english_tour).where(Users.tg_id == tg_id))
-        english = english.scalar()
-    if english:
+        language = await session.execute(select(Users.language).where(Users.tg_id == tg_id))
+        language = language.scalar()
+    if language == "eng":
         from keyboards import eng_shop_keyboards as keyboard
-        from databases.database3 import Products_eng as Products
     else:
         from keyboards import shop_keyboards as keyboard
-        from databases.database3 import Products as Products
-    return english, keyboard, Products
+    return language, keyboard
 
 shop_router = Router()
 
@@ -47,14 +38,14 @@ shop_router = Router()
 async def welcome_shop_message(message: Message):
     await message.answer("Добро пожаловать в магазин тематических сувениров!", reply_markup=keyboards.shop_keyboards.get_shopping_keyboard())
 
-@shop_router.message(F.text == "Souvenirs` shop")
+@shop_router.message(F.text == "Souvenirs' shop")
 async def welcome_shop_message(message: Message):
     await message.answer("Welcome to the souvenir shop!", reply_markup=keyboards.eng_shop_keyboards.get_shopping_keyboard())
 
 @shop_router.callback_query(F.data.startswith("shop"))
 async def show_shop(callback_query : CallbackQuery):
-    english, keyboard, Products = await get_language(callback_query)
-    if english:
+    language, keyboard = await get_language(callback_query)
+    if language == "eng":
         await callback_query.message.edit_caption(
             caption="Welcome to the souvenir shop!",
             reply_markup=keyboards.eng_shop_keyboards.get_shopping_keyboard()
@@ -67,22 +58,28 @@ async def show_shop(callback_query : CallbackQuery):
 
 @shop_router.callback_query(F.data.startswith("choose_category"))
 async def show_category_choice(callback_query : CallbackQuery):
-    english, keyboard, Products = await get_language(callback_query)
-    if english:
-        await callback_query.message.edit_text(text="Choose a category:")
+    language, keyboard = await get_language(callback_query)
+    if language == "eng":
+        text="Choose a category:"
     else:
-        await callback_query.message.edit_text(text="Выберите категорию товаров:")
+        text="Выберите категорию товаров:"
+    if callback_query.message.photo:
+        await callback_query.message.edit_caption(caption=text)
+    else:
+        await callback_query.message.edit_text(text=text)
     await callback_query.message.edit_reply_markup(reply_markup=keyboard.get_category_keyboard())
     await callback_query.answer()
 
 @shop_router.callback_query(F.data.startswith("catalog"))
 async def show_catalog_page(callback_query : CallbackQuery):
-    _, category, page_num = callback_query.data.split(":")
+    _, type_id, page_num = callback_query.data.split(":")
     amount = 1
-    english, keyboard, Products = await get_language(callback_query)
+    type_id = int(type_id)
+    language, keyboard = await get_language(callback_query)
     async with async_session() as session:
-        result = await session.execute(select(ProductTypes.id).where(ProductTypes.name == category))
-        type_id = result.scalar()
+        # result = await session.execute(select(func.count(distinct(Products.name))).where(Products.type_id == type_id, Products.language == language))
+        # products_amount = result.scalar()
+        # print(products_amount)
         result = await session.execute(
             select(
                 Products.name,
@@ -91,7 +88,8 @@ async def show_catalog_page(callback_query : CallbackQuery):
                 Images.name,
                 array_agg(Products.size)
             ).where(
-                Products.type_id == type_id
+                Products.type_id == type_id,
+                Products.language == language
             ).group_by(
                 Products.name,
                 Products.description,
@@ -99,28 +97,28 @@ async def show_catalog_page(callback_query : CallbackQuery):
                 Images.name
             )
             .join(
-                Images, Images.id == Products.photo_id
-        ))
+                Images, Images.id == Products.photo_id))
+            # ).offset(
+            #     int(page_num)
+            # ).limit(1))
 
         product_properties = result.all()
         counter = len(product_properties)
         product_properties = product_properties[int(page_num)]
         (name, description, price, photo_name, size_list) = product_properties
 
-        if english:
+        if language == "eng":
             product_media = InputMediaPhoto(
                 caption=f"{name} \n\n{description}\n\nPrice: {price}₽ ({price/100}$)",
                 media = FSInputFile(f"img/products/{photo_name}")
             )
-            keyboard = await keyboards.eng_shop_keyboards.get_product_keyboard(size_list, name, page_num, category, amount, counter)
-            print(size_list, name, page_num, category, amount, counter)
+            keyboard = await keyboards.eng_shop_keyboards.get_product_keyboard(size_list, name, page_num, type_id, amount, counter)
         else:
             product_media = InputMediaPhoto(
                 caption=f"{name} \n\n{description}\n\nЦена: {price}₽",
                 media=FSInputFile(f"img/products/{photo_name}")
             )
-            keyboard = await keyboards.shop_keyboards.get_product_keyboard(size_list, name, page_num, category, amount,
-                                                                         counter)
+            keyboard = await keyboards.shop_keyboards.get_product_keyboard(size_list, name, page_num, type_id, amount, counter)
         await callback_query.message.edit_media(media=product_media)
 
         await callback_query.message.edit_reply_markup(reply_markup=keyboard)
@@ -129,13 +127,13 @@ async def show_catalog_page(callback_query : CallbackQuery):
 @shop_router.callback_query(F.data.startswith("add_to_cart"))
 async def add_to_cart(callback_query: CallbackQuery):
     _, product_id, amount = callback_query.data.split(":")
-    english, keyboard, Products = await get_language(callback_query)
+    language, keyboard = await get_language(callback_query)
     async with async_session() as session:
         name = await session.execute(select(Products.name, Products.size).where(Products.id == int(product_id)))
         properties = name.all()
         properties = properties[0]
         (name, size) = properties
-    if english:
+    if language == "eng":
         caption=f"{name} {size}\n\n\n\nAmount: {amount}"
         keyboard = keyboards.eng_shop_keyboards.amount_keyboard(amount, product_id)
     else:
@@ -148,6 +146,7 @@ async def add_to_cart(callback_query: CallbackQuery):
 @shop_router.callback_query(F.data.startswith("confirm_adding"))
 async def confirm_adding(callback_query : CallbackQuery):
     _, product_id, amount = callback_query.data.split(":")
+    language, keyboard = await get_language(callback_query)
     async with async_session() as session:
         name = await session.execute(select(Products.name, Products.size, Products.price).where(Products.id == int(product_id)))
         product_properties = name.all()
@@ -173,61 +172,63 @@ async def confirm_adding(callback_query : CallbackQuery):
         query = insert(Cart).values(cart_item)
         await session.execute(query)
         await session.commit()
-        await callback_query.answer(f"{name} добавлен(a) в корзину!", show_alert=False)
-        await callback_query.message.edit_caption(text="Что дальше?", reply_markup=get_adding_keyboard())
+        if language == "eng":
+            await callback_query.answer(f"{name} was successfully added to cart!", show_alert=False)
+            await callback_query.message.edit_caption(text="What else?", reply_markup=keyboard.get_adding_keyboard())
+        else:
+            await callback_query.answer(f"{name} добавлен(а) в корзину", show_alert=False)
+            await callback_query.message.edit_caption(text="Что дальше?", reply_markup=keyboard.get_adding_keyboard())
         await callback_query.answer()
-#
-# @shop_router.callback_query(F.data.startswith("open_cart"))
-# async def show_cart(callback_query : CallbackQuery):
-#     builder = InlineKeyboardBuilder()
-#     tg_id = callback_query.from_user.id
-#     user_id_query = select(Users.id).where(Users.tg_id == tg_id)
-#     caption = f""
-#     async with async_session() as session:
-#         result = await session.execute(user_id_query)
-#         user_id = result.scalar()
-#         query = select(array_agg(Cart.product_id), array_agg(Cart.amount), array_agg(Cart.total_price), func.sum(Cart.total_price)).where(Cart.user_id == user_id, Cart.ordered == False)
-#         result = await session.execute(query)
-#         result = result.all()
-#         result = result[0]
-#         print(result)
-#
-#         (product_id_list,
-#         amount_list,
-#         product_total_price_list,
-#         total_price
-#         ) = result
-#
-#         if product_id_list:
-#             caption += "У Вас в корзине: \n\n"
-#             length = len(product_id_list)
-#
-#             for i in range(0, length):
-#                 product_id = product_id_list[i]
-#                 amount = amount_list[i]
-#                 product_total_price = product_total_price_list[i]
-#                 result = await session.execute(select(Products.name).where(Products.id == product_id))
-#                 name = result.scalar()
-#                 caption += f"{i+1}. {name} {amount} штук ⟶ {product_total_price}₽ \n"
-#             caption += f"\nИтого: {total_price}₽"
-#             builder.row(InlineKeyboardButton(text=f"Оплатить {total_price}₽ сейчас", callback_data=f"create_order:{total_price}"),
-#                         InlineKeyboardButton(text="Очистить корзину", callback_data="clear_cart"),
-#                         InlineKeyboardButton(text="Перейти в каталог", callback_data=f"catalog:1"),
-#                         InlineKeyboardButton(text="Выйти в главное меню", callback_data="back_to_main_menu"))
-#             builder.adjust(1,1,1,1)
-#             keyboard = builder.as_markup()
-#         else:
-#             caption += "Ваша корзина пуста, перейдите в каталог и выберите себе что-нибудь по душе"
-#             builder.row(InlineKeyboardButton(text="Перейти в каталог", callback_data=f"catalog:1"),
-#                         InlineKeyboardButton(text="Выйти в главное меню", callback_data="back_to_main_menu"))
-#             keyboard = builder.as_markup()
-#
-#         cart_media = InputMediaPhoto(
-#             media = FSInputFile("img/cart.png"),
-#             caption=caption
-#         )
-#     await callback_query.message.edit_media(cart_media, reply_markup=keyboard)
-#     await callback_query.answer()
+
+@shop_router.callback_query(F.data.startswith("open_cart"))
+async def show_cart(callback_query : CallbackQuery):
+    builder = InlineKeyboardBuilder()
+    tg_id = callback_query.from_user.id
+    user_id_query = select(Users.id).where(Users.tg_id == tg_id)
+    language, keyboard = await get_language(callback_query)
+    async with async_session() as session:
+        result = await session.execute(user_id_query)
+        user_id = result.scalar()
+        query = select(array_agg(Cart.product_id), array_agg(Cart.amount), array_agg(Cart.total_price), func.sum(Cart.total_price)).where(Cart.user_id == user_id, Cart.ordered == False)
+        result = await session.execute(query)
+        result = result.first()
+
+        (product_id_list,
+        amount_list,
+        product_total_price_list,
+        total_price
+        ) = result
+
+        if product_id_list:
+            if language == "eng":
+                caption = "You've added: \n\n"
+            else:
+                caption = "У вас в корзине \n\n"
+            for i in range(0, len(product_id_list)):
+                product_id = product_id_list[i]
+                amount = amount_list[i]
+                product_total_price = product_total_price_list[i]
+                result = await session.execute(select(Products.name).where(Products.id == product_id))
+                name = result.scalar()
+                if language == "eng":
+                    caption += f"{i+1}. {name} {amount}  ⟶ {product_total_price}₽ {product_total_price/100}$ \n"
+                else:
+                    caption += f"{i + 1}. {name} {amount} штук ⟶ {product_total_price}₽ \n"
+            caption += f"\nИтого: {total_price}₽" if language == "rus" else f"\nTotally: {total_price}₽ {total_price/100}$"
+            keyboard = keyboard.get_cart_keyboard(total_price)
+        else:
+            if language == "eng":
+                caption = "Your cart is empty, view catalog and choose something for you"
+            else:
+                caption = "Ваша корзина пуста, перейдите в каталог и выберите себе что-нибудь по душе"
+            keyboard = keyboard.get_empty_cart_keyboard()
+
+        cart_media = InputMediaPhoto(
+            media = FSInputFile("img/cart.png"),
+            caption=caption
+        )
+    await callback_query.message.edit_media(cart_media, reply_markup=keyboard)
+    await callback_query.answer()
 
 @shop_router.callback_query(F.data.startswith("clear_cart"))
 async def clear_cart(callback_query : CallbackQuery):
